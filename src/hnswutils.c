@@ -21,7 +21,7 @@
 #include "varatt.h"
 #endif
 
-#if PG_VERSION_NUM >= 170000
+#if PG_VERSION_NUM >= 190000
 #include "storage/read_stream.h"
 #endif
 
@@ -817,7 +817,7 @@ HnswLoadUnvisitedFromDisk(HnswElement element, HnswUnvisited * unvisited, int *u
 	}
 }
 
-#if PG_VERSION_NUM >= 170000
+#if PG_VERSION_NUM >= 190000
 /*
  * Get next block number for read stream
  */
@@ -829,7 +829,7 @@ HnswReadStreamNextBlock(ReadStream *stream, void *callback_private_data, void *p
 	HnswUnvisited *uv;
 
 	if (streamData->visited == streamData->unvisitedLength)
-		return InvalidBlockNumber;
+		return read_stream_pause(stream);
 
 	uv = &streamData->unvisited[streamData->visited++];
 	*offno = ItemPointerGetOffsetNumber(&uv->indextid);
@@ -856,22 +856,18 @@ HnswSearchLayer(char *base, HnswQuery * q, List *ep, int ef, int lc, Relation in
 	int			unvisitedLength;
 	bool		inMemory = index == NULL;
 
-#if PG_VERSION_NUM >= 170000
+#if PG_VERSION_NUM >= 190000
 	HnswReadStreamData streamData;
 	ReadStream *stream = NULL;
 
 	if (!inMemory)
 	{
-		int			flags = READ_STREAM_DEFAULT;
+		int			flags = READ_STREAM_DEFAULT | READ_STREAM_USE_BATCHING;
 
 		if (maintenance)
 		{
 			flags |= READ_STREAM_MAINTENANCE;
 		}
-
-#if PG_VERSION_NUM >= 180000
-		flags |= READ_STREAM_USE_BATCHING;
-#endif
 
 		stream = read_stream_begin_relation(flags, NULL, index, MAIN_FORKNUM, HnswReadStreamNextBlock, &streamData, sizeof(OffsetNumber));
 	}
@@ -942,7 +938,7 @@ HnswSearchLayer(char *base, HnswQuery * q, List *ep, int ef, int lc, Relation in
 		{
 			HnswLoadUnvisitedFromDisk(cElement, unvisited, &unvisitedLength, v, index, m, lm, lc);
 
-#if PG_VERSION_NUM >= 170000
+#if PG_VERSION_NUM >= 190000
 			read_stream_resume(stream);
 
 			streamData.unvisited = unvisited;
@@ -977,7 +973,7 @@ HnswSearchLayer(char *base, HnswQuery * q, List *ep, int ef, int lc, Relation in
 				Buffer		buf;
 				OffsetNumber offno;
 
-#if PG_VERSION_NUM >= 170000
+#if PG_VERSION_NUM >= 190000
 				void	   *offnoPtr;
 
 				buf = read_stream_next_buffer(stream, &offnoPtr);
@@ -1055,7 +1051,7 @@ HnswSearchLayer(char *base, HnswQuery * q, List *ep, int ef, int lc, Relation in
 		w = lappend(w, sc);
 	}
 
-#if PG_VERSION_NUM >= 170000
+#if PG_VERSION_NUM >= 190000
 	if (!inMemory)
 		read_stream_end(stream);
 #endif
